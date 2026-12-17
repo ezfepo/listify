@@ -20,3 +20,16 @@ updates:
       # TypeScript majors need a deliberate migration (tsconfig, typescript-eslint support).
       - dependency-name: 'typescript'
         update-types: ['version-update:semver-major']
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+    groups:
+      github-actions-dependencies:
+        patterns:
+          - '*'
+        update-types:
+          - 'minor'
+          - 'patch'
