@@ -25,7 +25,7 @@ new songs.
 | Storage         | **`node:sqlite`** (built-in `DatabaseSync`) + JSON export/import                                                               | Songs shared between playlists = many-to-many. JSON gets painful; SQLite is still one file, no native module to compile. JSON export is the human-readable backup. |
 | Source of truth | **Local DB**. Spotify is a sync target.                                                                                            | Enables re-organizing any time, undo, dry-run.                                                                                                                     |
 | Song lifecycle  | **Option 2**: Main = inbox. After organizing, song is copied to `Main – Archive` and removed from Main.                         | Archive is the full pool for future criteria; Main only ever shows "what's new". Monthly 50 songs → drop into Main → Sync → they appear in Inbox.               |
-| Main source     | Main can be **either** a real playlist **or Liked Songs** (`GET`/`DELETE /me/tracks`), picked on the setup screen. Archive must always be a real playlist. | Liked Songs isn't a real playlist in the API (no ID, own endpoints, own scopes) but is a common place people actually keep their "everything" pool — worth supporting natively instead of forcing a manual copy into a real playlist first. |
+| Main source     | Main can be **either** a real playlist **or Liked Songs** (read with `GET /me/tracks`, removed with `DELETE /me/library`), picked on the setup screen. Archive must always be a real playlist. | Liked Songs isn't a real playlist in the API (no ID, own endpoints, own scopes) but is a common place people actually keep their "everything" pool — worth supporting natively instead of forcing a manual copy into a real playlist first. |
 | Classification  | **Assisted**: external data (ReccoBeats audio features + Last.fm tags) → per-playlist suggestions → human confirms with one key. | Spotify removed audio-features from its API; third-party sources fill the gap. Human always has the final say.                                                     |
 | Playback        | Not a player. Only a "which song was this?" check:`Open in Spotify` link + optional play on active device.                             | User keeps listening in Spotify.                                                                                                                                   |
 | Auth            | Authorization Code + PKCE, no client secret                                                                                              | Personal app.                                                                                                                                                      |
@@ -156,6 +156,13 @@ For her in the car → valence > 0.5, tags love/romantic/pop, speechiness < 0.2.
 `DRY_RUN=true` env flag makes `apply()` log instead of write. Default ON until Phase 6.
 
 ### UI
+
+> **Stale since Phase 5b** (noted in the 2026-11-11 review): the app is now light
+> themed, with Setup · Organize · Triage · Sync tabs, a playlist shelf and an
+> inspector instead of three panes. The text below is the original design and is
+> kept for reference. Two things it promised are still missing and are scheduled
+> in Phase 5f: `j/k` navigation in the table, and the top-bar **Sync** button with
+> a pending-changes badge.
 
 Dark, dense, keyboard-first. Three panes:
 
@@ -382,6 +389,209 @@ only prevents two clients from interleaving or acting on stale data.
 - **Checkpoint:** human opens two browsers, organizes in one and watches the
   other refresh; clicks Apply in both at once and sees the second refused.
 
+### Phase 5e — Pre-live hardening (from the 2026-11-11 review)
+
+A full review (as a Spotify engineer, a UI designer and a tech lead) found the
+items below. **Everything in this phase must be done before Phase 6**: each item
+either can lose songs, can break sync for good, or makes a real `apply` unsafe
+to trigger. Endpoints were re-checked against the live Spotify docs on
+2026-11-11 and are correct (`/playlists/{id}/items` GET/POST/DELETE with
+`items`, page limit 50, `item` field, `POST /me/playlists`, `DELETE /me/library`
+with 40 URIs, `external_ids` still returned). Items marked _(confirmed)_ were
+reproduced with a throwaway test. Recommended order: 5e → 5f → 6 → 7, and decide
+5d separately (see the review notes in 5d).
+
+Setup validation (`routes/setup.ts`, Setup screen):
+
+- [ ] Reject `mainSpotifyId === archiveSpotifyId` on the server and in the UI.
+  Today nothing stops it, and `apply` would then "verify" against the same
+  playlist and remove the songs from Main.
+- [ ] Reject an `adopt` entry that is Main or Archive, and reject (or hide)
+  playlists the user neither owns nor collaborates on: `GET
+  /playlists/{id}/items` returns 403 for those. Filter the pickers by
+  `owner.id === me.id` (or collaborative) and show the owner in the option.
+- [ ] Changing Main leaves the old row as `kind='main'` in `playlists`; clean it
+  up so there is one Main and one Archive row.
+
+`apply` (`sync/apply.ts`):
+
+- [ ] Stop on failure, as §4 step 5 says. Today a failed `createPlaylist` or
+  `addToPlaylist` is logged and the run still archives and removes from Main.
+  At minimum: only remove from Main the URIs whose sub-playlist adds all
+  succeeded and that are verified in Archive. Add tests.
+- [ ] Scoped apply: `apply({ uris })` or `{ limit }`, plus a way to pick the
+  songs in the Sync tab. Phase 6's "batch of 5 songs" cannot be done today,
+  because `apply()` always applies the whole diff.
+- [ ] After a real (non dry-run) apply, refresh local state (run a pull, or
+  update `in_main` / `in_archive` directly) so counts are not stale.
+- [ ] Write the backup snapshot only when there is something to apply, and prune
+  old ones (keep the last N). Today every apply, including dry-run and no-op,
+  writes a file that is never deleted.
+- [ ] `POST /api/tracks/:uri/status` accepts `organized` for a song in no
+  playlist, which would archive it and remove it from Main with no destination.
+  Reject it.
+
+`pull` (`sync/pull.ts`, `db/playlists.ts`):
+
+- [ ] _(confirmed)_ A sub-playlist that holds the same track twice makes
+  `replacePlaylistTracks` fail with `UNIQUE constraint failed`, so every pull
+  returns 500 until the duplicate is removed in Spotify. Dedupe the URIs.
+- [ ] Run the whole write phase in one transaction. Today a failure part-way
+  leaves the membership flags reset and only some playlists replaced. This
+  also makes a large pull much faster (one commit instead of thousands).
+- [ ] Last-synced baseline: store, per playlist, the membership as of the last
+  successful pull/apply. This fixes the "known limit" from Phase 5c. Without it,
+  after the first real apply a pull silently re-adds anything unassigned
+  locally, and skipping an organized song leaves it `skipped` **and** assigned.
+  With the baseline, `diff` gains a `removeFromPlaylist` operation and pull can
+  tell a local removal from a Spotify-side addition. (If this is too large for
+  this phase, Phase 6 must state that removals are not synced yet and the UI
+  must say so.)
+- [ ] Ghost tracks: a song removed from Main in Spotify and never organized
+  stays in the Inbox forever (`in_main = 0`, `in_archive = 0`, no playlists),
+  and assigning it would add it back on apply. Hide or prune those on pull.
+- [ ] Decide and document: adopting an existing playlist marks all its songs
+  `organized`, so the next apply adds all of them to Archive. Confirm with the
+  human that this is wanted.
+
+Auth and Spotify client (`spotify/auth.ts`, `spotify/client.ts`):
+
+- [ ] Token refresh: only clear the tokens on `invalid_grant` (what the docs
+  say). Today any failure, including a network blip, wipes them and forces a
+  reconnect.
+- [ ] Token refresh single-flight: concurrent requests share one in-flight
+  refresh. Today two requests arriving after expiry both refresh, and if
+  Spotify rotates the refresh token the second one disconnects the user.
+- [ ] Store the Spotify user id (and the authorization date) at the callback.
+  If a different user connects, refuse or warn instead of reusing the same
+  local library; with Main = Liked Songs a pull would mix two libraries.
+  Refresh tokens last 6 months from authorization and refreshing does not
+  extend them, so show "reconnect by `<date>`" ahead of time.
+- [ ] Compare the stored `spotify_scope` with `SPOTIFY_SCOPES`; if one is
+  missing, answer `reconnect_required` instead of a 500 from the first 403.
+- [ ] Map Spotify 401 → `reconnect_required` and 403 → a clear message in
+  `pull`, `apply`, `diff` and `GET /api/playlists` (which has no error handling
+  today). One shared error handler instead of the try/catch repeated per route.
+- [ ] Request helper: cap `Retry-After` (fail with a message above ~60 s), add a
+  fetch timeout (`AbortSignal.timeout`), retry 5xx on GETs with backoff, and
+  handle a non-numeric `Retry-After`. Today a long wait or a hung request holds
+  the sync lock indefinitely.
+- [ ] Route `getMe` and `playTrack` through the helper, and zod-validate the
+  `createPlaylist` response.
+- [ ] `playTrack` is a Spotify write outside `sync/apply.ts`. Record it in
+  CLAUDE.md as the one allowed exception (playback, not library data).
+
+Server safety (`app.ts`, `routes/export.ts`, `db/export.ts`):
+
+- [ ] _(confirmed)_ Any web page can send POSTs to the server: a request with a
+  foreign `Origin` and `Host` is accepted. Add an `onRequest` hook that
+  requires `Host` to be `127.0.0.1:8787` and, when `Origin` is present, to be
+  the web origin. With dry-run off this otherwise exposes `apply` and
+  `pull?force=true` to cross-site requests and DNS rebinding.
+- [ ] _(confirmed)_ Import fails with 413 above 1 MB (Fastify's default body
+  limit). Raise `bodyLimit` for `/api/import`.
+- [ ] Import: check column names against the real table columns (they are
+  interpolated into SQL today), validate the per-table shape, and write a
+  backup snapshot before replacing anything.
+- [ ] Schema migrations runner (`PRAGMA user_version`, ordered steps) replacing
+  the hand-written `ALTER`. Needed by the baseline above and by Phase 5d.
+- [ ] Index on `playlist_tracks(track_uri)`; wrap the bulk assign/unassign
+  routes in a transaction.
+
+Sync tab safety (`SyncPanel.tsx`):
+
+- [ ] `GET /api/config` (or a field on an existing endpoint) exposing `dryRun`,
+  and a permanent banner showing the mode. Remove the hard-coded "Until Phase
+  6" text.
+- [ ] Apply requires a fresh preview and a confirmation that states the counts
+  ("add 12 to Road, 30 to Archive, remove 30 from Main"). Show playlist names
+  (not `#12`) and let the song list be expanded.
+- [ ] Confirmation before Import ("replaces all local data") and Disconnect.
+
+Tests and docs:
+
+- [ ] Tests for every item above; in particular the cases the 95% coverage gate
+  did not catch: duplicate in a sub-playlist, Main = Archive, refresh failing
+  from a network error, two concurrent refreshes, foreign-origin POST.
+- [ ] Docs drift: add `user-library-read user-library-modify` to the scopes in
+  CLAUDE.md; fix the comment in `spotify/liked-songs.ts` and `config.ts` that
+  still says `DELETE /me/tracks`; README commands.
+- [ ] Run `sync-safety-reviewer` on the whole diff.
+
+- **Checkpoint:** human picks the same playlist for Main and Archive and is
+  refused; adds a duplicate to a sub-playlist in Spotify and pull still works;
+  turns the network off for a minute and is still connected afterwards; runs a
+  dry-run apply of 5 chosen songs and the log lists only those. Commit.
+
+### Phase 5f — Navigation and UI fixes (from the 2026-11-11 review)
+
+UI only. None of this can lose data, but it is what makes the monthly flow
+awkward today. Do it before Phase 7's monthly-flow test at the latest.
+
+Navigation:
+
+- [ ] Open on Organize when Main and Archive are already configured (today every
+  reload lands on Setup). Keep the view in the URL hash so reload and Back work.
+- [ ] One place for sync: move **Pull** into the Sync tab next to Preview and
+  Apply, and add the top-bar **Sync** button with a pending-changes badge
+  promised in §4. Today Pull lives in Setup and needs Save pressed first on
+  every visit (`saved` is only kept in component state).
+- [ ] Setup: explain what Main and Archive are, show pull progress and the pull
+  summary (counts, skipped episodes), and add the **adopt existing playlist** UI
+  (gap carried from Phase 3; Phase 4 was ticked without it). Move
+  `SetupAndPull` out of `App.tsx` and onto React Query like the other views.
+  Remove the "/api/health OK" debug line from the login screen.
+- [ ] Empty state in Organize before the first pull, with a link to Setup/Sync.
+
+Triage:
+
+- [ ] "Done → next" must advance even when the song was not assigned. Today it
+  returns to the first Inbox song, which is the same one.
+- [ ] More than 9 playlists: the ones beyond the ninth cannot be reached. Add an
+  overflow ("more…" / paging / type-to-filter).
+- [ ] Offer a stable target order as an option. Sorting best-match-first means
+  key `3` is a different playlist for every song.
+- [ ] Handle a failed suggestions request (unhandled rejection today). Show
+  tempo as BPM and loudness in dB. Use `Kbd` for the `o` hint. De-duplicate tags
+  that come from two sources.
+- [ ] A shortcuts help overlay (`?`).
+
+Organize:
+
+- [ ] Keyboard navigation in the table (`j/k`, Enter to inspect, `x` to select),
+  as §4 specified.
+- [ ] `aria-label` on the icon-only row actions (↺ ▶ ↗); move the destructive
+  Reset away from Play. Clicking a playlist chip unassigns at once: make the
+  affordance explicit (an ✕ on the chip).
+- [ ] Progress card: the "Archive" figure shows the `organized` count, not what
+  is in Archive. Rename it or use the real count; decide whether skipped songs
+  count in the percentage.
+- [ ] Bulk Skip / Reset send one request, one undo entry and one toast per song.
+  Make them one bulk call and one undo entry.
+- [ ] Undo of an assign (single or bulk) also removes assignments that existed
+  before the action. Record only what the action actually added.
+- [ ] Playlist shelf: rename, emoji and criteria note (the API already supports
+  them); a better layout than horizontal scroll once there are many playlists.
+
+Recipe editor:
+
+- [ ] `role="dialog"`, `aria-modal`, focus trap, close on Escape, labels tied to
+  their inputs.
+- [ ] The text says "any match counts" but the score is the fraction of include
+  tags matched. Fix the text or the scoring, and show how many songs match.
+
+Other:
+
+- [ ] Enrichment status in the UI (`/api/enrich/status` exists and is unused):
+  progress and coverage, and refresh the lists when enrichment finishes.
+- [ ] Viewer for the `operations` log (§4: "show the log").
+- [ ] Replace the hard-coded `amber-700` with a token; give error and info
+  toasts different styles and keep them clear of the bulk bar.
+
+- **Checkpoint:** human reloads on Organize, runs Pull → triage → Preview →
+  Apply (dry-run) without visiting Setup, and triages a song with ten or more
+  playlists using only the keyboard. Commit.
+
 ### Phase 5d — Multiple Spotify accounts
 
 Today the app assumes one Spotify user: one token set, one Main/Archive pair,
@@ -399,6 +609,32 @@ Decisions to confirm with the human before coding (record the answers here):
 - Check Spotify's current rules for apps in development mode (allow-listed
   users, Premium requirement per user) against the live docs, per CLAUDE.md,
   before promising that N accounts can connect.
+
+Review notes (2026-11-11) — read before starting, and settle them with the human:
+
+- **Ordering is an open decision.** The review recommends 5e → 5f → 6 → 7 first
+  and this phase afterwards: it is the largest refactor in the plan, its three
+  questions above are still unanswered, and it delays going live. The original
+  argument for doing it first (schema changes are cheaper before the first real
+  apply) still holds; the human decides.
+- **Verified against the live docs (2026-11-11):** a development-mode app allows
+  up to **5** authenticated users, each added to the app's allowlist by hand; a
+  user who is not on it can log in but every API call returns 403. Only the app
+  owner needs Premium.
+- **Gap in the data-model step below:** `tracks` has `uri` as its primary key
+  and stays global, so `status`, `in_main` and `in_archive` cannot simply "move
+  under an `account_id`". They need a new per-account table (for example
+  `account_tracks(account_id, track_uri, status, in_main, in_archive)`), and
+  every query that reads them changes.
+- **Cheaper alternative to evaluate first:** one database file per account
+  (`data/<spotify_user_id>/app.db`), chosen from the active-account header.
+  Isolation holds by construction, there is no schema migration, and export /
+  import stay as they are. The cost is that the enrichment cache is no longer
+  shared (re-fetch it, or keep it in a separate shared database), and `db` stops
+  being a module-level singleton.
+- Prerequisites now in Phase 5e: the migrations runner, and storing the Spotify
+  user id at the callback (which already blocks a second user from silently
+  reusing the first one's library).
 
 Steps:
 
@@ -439,12 +675,33 @@ Steps:
 
 ### Phase 6 — Go live, carefully
 
-- [ ] Human duplicates Main in Spotify as a manual safety copy.
-- [ ] `DRY_RUN=false`. Apply a batch of **5 songs**. Verify in Spotify:
-  in sub-playlists ✔ in Archive ✔ gone from Main ✔.
-- [ ] Then full apply.
+Requires Phase 5e complete. Review notes (2026-11-11): as first written this
+phase could not be carried out — `apply()` had no way to apply only 5 songs, a
+Liked Songs Main cannot be duplicated as a playlist, and there was no rollback
+or post-apply step. The steps below replace the original three.
 
-- **Checkpoint:** Main contains only un-triaged songs. Commit + tag `v1.0`.
+- [ ] Safety copy of Main. If Main is a playlist: duplicate it in Spotify. If
+  Main is **Liked Songs**: it cannot be duplicated, so export the JSON backup
+  and copy Liked Songs into a temporary playlist (select all → add to playlist
+  in the desktop app).
+- [ ] Write the rollback procedure here before flipping the flag: how to put
+  songs back into Main from the pre-apply snapshot. Note that re-adding to Liked
+  Songs resets their "date added".
+- [ ] `DRY_RUN=false` and restart; the Sync tab banner must show "live".
+- [ ] Scoped apply of **5 chosen songs** (needs the scoped apply from 5e).
+  Verify in Spotify: in sub-playlists ✔ in Archive ✔ gone from Main ✔. Include
+  one song that is in two sub-playlists and, if possible, one that appears
+  twice in Main, to see how Spotify removes duplicates (the docs do not say
+  whether every occurrence is removed).
+- [ ] Pull afterwards and check the local counts match Spotify and the diff is
+  empty for those 5 songs.
+- [ ] If the last-synced baseline was deferred in 5e: removals (unassign, skip,
+  delete playlist) are **not** synced yet and a pull re-adds them. Say so in the
+  UI and do not rely on them until Phase 7.
+- [ ] Then full apply, then pull again.
+
+- **Checkpoint:** Main contains only un-triaged and skipped songs (skipped songs
+  stay in Main by design). Commit + tag `v1.0`.
 
 ### Phase 7 — Re-organize & monthly flow
 
@@ -455,6 +712,21 @@ Steps:
   Inbox → triage → Apply.
 - [ ] Drift handling: if a sub-playlist was edited in the Spotify app, Pull
   shows the difference and asks "keep Spotify's" or "keep local".
+
+Review notes (2026-11-11):
+
+- Drift handling and "remove a song from a sub-playlist" both depend on the
+  last-synced baseline and the `removeFromPlaylist` diff operation scheduled in
+  Phase 5e. If they were deferred there, they are the first step here.
+- New diff operations needed: `removeFromPlaylist`, `renamePlaylist`,
+  `unfollowPlaylist`. Check each endpoint against the live docs first. In
+  particular "delete = unfollow": the scopes listed for `DELETE /me/library`
+  (`playlist-modify-*`, `user-follow-modify`) suggest playlists are now removed
+  through that endpoint, but this was **not** confirmed.
+- Define the status of a song that is in Archive but in no sub-playlist
+  ("orphan"): today unassigning an applied song sends it back to `inbox` even
+  though it is no longer in Main. The Pool view needs that state to be explicit.
+- The monthly-flow test assumes Pull is reachable from the Sync tab (Phase 5f).
 
 - **Checkpoint:** human runs a full monthly cycle. Commit + tag `v1.1`.
 
@@ -467,6 +739,64 @@ Steps:
   models). Strictly opt-in.
 - [ ] Lyrics provider (LRCLIB) → language + theme tags.
 - [ ] Stats: songs per playlist, orphans (in Archive but no sub-playlist).
+
+Review notes (2026-11-11):
+
+- The launcher would start Vite's dev server. First make Fastify serve the built
+  web app (`apps/web/dist`) so the whole app is one process on one port; that
+  also makes the Host/Origin check from Phase 5e simpler.
+
+### Backlog (2026-11-11 review, not blocking, no phase yet)
+
+Suggestion quality (`enrich/score.ts`):
+
+- [ ] _(confirmed)_ "Learn from examples" can never produce a suggestion by
+  itself: with no recipe the final score is `(0 + example) / 2`, at most 50,
+  below the threshold of 60. Use the example score alone when the recipe is
+  empty.
+- [ ] _(confirmed)_ Cosine similarity over all-positive 0–1 features does not
+  discriminate: a song identical to the playlist profile scores 50 and an
+  opposite one 49. Use a distance on centered values (or per-feature z-scores).
+- [ ] The tag-profile score averages over all of the song's tags, so songs with
+  many tags are penalised. The "based on similar songs" reason is shown even
+  when the playlist has fewer than 10 examples.
+
+Performance (fine at ~500 songs, not at thousands):
+
+- [ ] The web app loads up to 5000 tracks in three queries and refetches all of
+  them after every change, twice (its own invalidation plus the SSE one).
+  Paginate or patch the cache.
+- [ ] `listTracksForReview` runs four queries per track and prepares the
+  statements inside the loop. Use joins and prepare once. Add an index on
+  `tracks(status)`.
+- [ ] ReccoBeats accepts several ids per call; the provider sends one per song.
+
+Revision / SSE (`revision.ts`, `serverEvents.ts`):
+
+- [ ] Play, `enrich/run` and a dry-run apply bump the revision, which clears the
+  undo history in other tabs although no data changed.
+- [ ] Enrichment finishing does not bump it, so open tabs do not refresh.
+- [ ] The counter restarts at 0 when the server restarts while clients keep the
+  old maximum, so external changes go undetected for a while. Send a boot id.
+
+Enrichment:
+
+- [ ] `catch {}` in the queue hides the error; log it.
+- [ ] `not_found` is never retried, though new releases get data later. Retry
+  after some days.
+- [ ] Artists are stored joined by commas and split again for Last.fm, which
+  breaks names such as "Tyler, The Creator". Store them as a JSON array.
+- [ ] Last.fm: strip "- Remastered …" / "(feat. …)" from titles and use
+  `autocorrect=1`; give artist-level fallback tags a lower weight.
+- [ ] The queue is not under the sync lock and can run during an import.
+
+Other:
+
+- [ ] Search does not escape `%` and `_`, and does not search the album.
+- [ ] `createPlaylist` could create a duplicate if the process dies between the
+  Spotify call and saving the id; names are not unique on Spotify.
+- [ ] Tokens are stored in plain text in `data/app.db` (accepted for a local
+  app; they are excluded from exports). Revisit if the app is ever packaged.
 
 ---
 
