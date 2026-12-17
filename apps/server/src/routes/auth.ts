@@ -8,8 +8,11 @@ import {
   takePendingAuth,
 } from '../spotify/auth.js';
 
+// Local single-user app: the limit only stops runaway loops hitting the Spotify OAuth endpoints.
+const authRateLimit = { rateLimit: { max: 30, timeWindow: '1 minute' } };
+
 export async function authRoutes(app: FastifyInstance): Promise<void> {
-  app.get('/auth/login', async (_req, reply) => {
+  app.get('/auth/login', { config: authRateLimit }, async (_req, reply) => {
     let authorizeUrl: string;
     try {
       authorizeUrl = beginAuthorization();
@@ -20,7 +23,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     return reply.redirect(authorizeUrl);
   });
 
-  app.get('/auth/callback', async (req, reply) => {
+  app.get('/auth/callback', { config: authRateLimit }, async (req, reply) => {
     const query = req.query as { code?: string; state?: string; error?: string };
 
     if (query.error) {
@@ -43,7 +46,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     return reply.redirect(config.webOrigin);
   });
 
-  app.post('/auth/disconnect', async (_req, reply) => {
+  app.post('/auth/disconnect', { config: authRateLimit }, async (_req, reply) => {
     clearTokens();
     return reply.code(204).send();
   });

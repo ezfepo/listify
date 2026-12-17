@@ -64,7 +64,10 @@ export async function recipeRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(400).send({ error: 'invalid_body', details: body.error.issues });
     }
 
-    return upsertRecipe(params.data.id, body.data);
+    // Explicit JSON content type: the stored recipe echoes user-supplied tags and must never be rendered as HTML.
+    return reply
+      .type('application/json; charset=utf-8')
+      .send(upsertRecipe(params.data.id, body.data));
   });
 
   app.delete('/api/playlists/:id/recipe', async (req, reply) => {

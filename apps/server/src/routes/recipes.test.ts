@@ -57,6 +57,16 @@ describe('PUT /api/playlists/:id/recipe', () => {
     expect(getRecipe(playlist.id)).toMatchObject(recipe);
   });
 
+  it('answers JSON, never HTML, even when tags contain markup', async () => {
+    const playlist = createSubPlaylist({ name: 'P' });
+
+    const res = await put(playlist.id, { includeTags: ['<script>alert(1)</script>'] });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toContain('application/json');
+    expect(res.json().includeTags).toEqual(['<script>alert(1)</script>']);
+  });
+
   it('fills in defaults for omitted fields', async () => {
     const playlist = createSubPlaylist({ name: 'P' });
     const res = await put(playlist.id, {});
