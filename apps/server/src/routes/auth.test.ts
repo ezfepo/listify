@@ -1,3 +1,5 @@
+import rateLimit from '@fastify/rate-limit';
+import Fastify from 'fastify';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { config } from '../config.js';
@@ -117,5 +119,24 @@ describe('POST /auth/disconnect', () => {
     const res = await app.inject({ method: 'POST', url: '/auth/disconnect' });
     expect(res.statusCode).toBe(204);
     expect(clearTokens).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('rate limiting', () => {
+  it('answers 429 after 30 requests per minute on the OAuth routes', async () => {
+    const limited = Fastify({ logger: false });
+    await limited.register(rateLimit, { global: false });
+    await limited.register(authRoutes);
+    await limited.ready();
+    try {
+      for (let i = 0; i < 30; i++) {
+        const ok = await limited.inject({ method: 'POST', url: '/auth/disconnect' });
+        expect(ok.statusCode).toBe(204);
+      }
+      const blocked = await limited.inject({ method: 'POST', url: '/auth/disconnect' });
+      expect(blocked.statusCode).toBe(429);
+    } finally {
+      await limited.close();
+    }
   });
 });

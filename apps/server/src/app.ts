@@ -1,3 +1,4 @@
+import rateLimit from '@fastify/rate-limit';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { registerRevisionHook, eventsRoutes } from './revision.js';
 import { apiRoutes } from './routes/api.js';
@@ -16,6 +17,8 @@ export async function buildApp(options: { logger?: boolean } = {}): Promise<Fast
   // forceCloseConnections: long-lived SSE streams (see revision.ts) must not block shutdown.
   const app = Fastify({ logger: options.logger ?? true, forceCloseConnections: true });
 
+  // Opt-in per route (global: false): only the OAuth routes are limited, see routes/auth.ts.
+  await app.register(rateLimit, { global: false });
   registerRevisionHook(app);
   // A sync-level operation is already running (see sync/lock.ts): tell the caller, don't queue.
   app.setErrorHandler((err, _req, reply) => {
