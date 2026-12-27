@@ -1,10 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { config } from '../config.js';
 import { db } from '../db/index.js';
 import './../db/schema.js';
-import { writeBackupSnapshot } from '../db/export.js';
+import { backupsDir, writeBackupSnapshot } from '../db/export.js';
 import {
   getPlaylistById,
   listSubPlaylists,
@@ -30,9 +28,6 @@ import { normalizeSavedTrackEntry, normalizeTrackEntry } from './normalize.js';
 // nothing outside sync/apply.ts may write to Spotify (CLAUDE.md).
 
 export class ApplySetupError extends Error {}
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const BACKUPS_DIR = process.env.LISTIFY_BACKUPS_DIR ?? `${__dirname}/../../../../data/backups`;
 
 const PLAYLIST_ITEM_CHUNK = 100;
 const LIBRARY_ITEM_CHUNK = 40; // DELETE /me/library — see spotify/client.ts removeSavedTracks
@@ -132,7 +127,8 @@ function logOperation(batchId: string, entry: LoggedOp): void {
 export interface ApplySummary {
   dryRun: boolean;
   batchId: string;
-  backupPath: string;
+  /** null when nothing was written to Spotify (dry run, or nothing to do). */
+  backupPath: string | null;
   operations: { operation: DiffOperation; status: 'dry_run' | 'done' | 'failed'; error?: string }[];
   skippedLocalUris: string[];
 }
@@ -153,11 +149,13 @@ export async function apply(): Promise<ApplySummary> {
 
   const dryRun = config.dryRun;
   const batchId = randomUUID();
-  const backupPath = writeBackupSnapshot(BACKUPS_DIR); // 4.a
-
   const accessToken = await getValidAccessToken();
   const diffInput = await buildDiffInput(accessToken, mainSpotifyId, archiveSpotifyId);
   const { operations, skippedLocalUris } = diff(diffInput);
+
+  // 4.a: before any write. A dry run or a no-op writes nothing, so it must not rotate out
+  // the backups taken before real writes.
+  const backupPath = !dryRun && operations.length > 0 ? writeBackupSnapshot(backupsDir()) : null;
 
   const logged: ApplySummary['operations'] = [];
   // Playlists created this run — new sub-playlists don't have a spotify_id in the

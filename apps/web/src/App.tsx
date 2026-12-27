@@ -170,6 +170,14 @@ function SetupAndPull({ onPulled }: { onPulled: () => void }) {
   );
 }
 
+function LegalLink() {
+  return (
+    <a href="/legal.html" target="_blank" rel="noreferrer" className="underline">
+      terms of use and privacy policy
+    </a>
+  );
+}
+
 export default function App() {
   const [health, setHealth] = useState<HealthState>({ status: 'loading' });
   const [me, setMe] = useState<MeState>({ status: 'loading' });
@@ -216,6 +224,13 @@ export default function App() {
   useEffect(() => onExternalChange(loadMe), [loadMe]);
 
   async function disconnect() {
+    // Disconnecting erases the local library (Spotify Developer Terms V.8): ask first.
+    const confirmed = window.confirm(
+      'Disconnect from Spotify? This also deletes your local library, playlists, recipes and ' +
+        'backups from this computer. Nothing changes in Spotify. To keep a copy of your ' +
+        'organizing, cancel and use Export JSON in the Sync tab first.',
+    );
+    if (!confirmed) return;
     setDisconnecting(true);
     try {
       const res = await trackedFetch('/auth/disconnect', { method: 'POST' });
@@ -257,6 +272,10 @@ export default function App() {
             )}
             {me.status === 'error' && <p className="text-danger">API error: {me.message}</p>}
           </div>
+
+          <p className="text-xs text-muted">
+            By connecting you agree to the <LegalLink />.
+          </p>
         </div>
       </div>
     );
@@ -321,6 +340,10 @@ export default function App() {
           <Organizer mode={view} onModeChange={setView} />
         )}
         {view === 'sync' && <SyncPanel />}
+
+        <footer className="border-t border-line px-4 py-3 text-center text-xs text-muted">
+          Music data and cover art are provided by Spotify. <LegalLink />
+        </footer>
       </div>
     </UndoIndicatorProvider>
   );

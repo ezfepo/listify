@@ -10,8 +10,12 @@ import {
   storeTokens,
   takePendingAuth,
 } from '../spotify/auth.js';
+import { deleteUserData } from '../db/export.js';
+import { withSyncLock } from '../sync/lock.js';
 import { authRoutes } from './auth.js';
 import { buildTestApp } from './test-app.js';
+
+vi.mock('../db/export.js', () => ({ deleteUserData: vi.fn() }));
 
 vi.mock('../spotify/auth.js', () => ({
   beginAuthorization: vi.fn(),
@@ -115,10 +119,22 @@ describe('GET /auth/callback', () => {
 });
 
 describe('POST /auth/disconnect', () => {
-  it('clears the stored tokens and answers 204', async () => {
+  it('refuses while a sync operation is running, keeping the data', async () => {
+    let release = () => {};
+    const running = withSyncLock('pull', () => new Promise<void>((r) => (release = r)));
+    const res = await app.inject({ method: 'POST', url: '/auth/disconnect' });
+    release();
+    await running;
+    expect(res.statusCode).toBeGreaterThanOrEqual(400);
+    expect(clearTokens).not.toHaveBeenCalled();
+    expect(deleteUserData).not.toHaveBeenCalled();
+  });
+
+  it('clears the stored tokens, deletes the local data and answers 204', async () => {
     const res = await app.inject({ method: 'POST', url: '/auth/disconnect' });
     expect(res.statusCode).toBe(204);
     expect(clearTokens).toHaveBeenCalledTimes(1);
+    expect(deleteUserData).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -66,6 +66,11 @@ apps/
 data/       app.db + JSON backups (gitignored, created at runtime)
 ```
 
+**Disconnect** deletes your local library and backups (Spotify's Developer Terms
+require it). Backups and exports hold your choices and song URIs, not song names or
+covers; run Pull after importing one. Keep disk encryption on: tokens are stored in
+`data/app.db`.
+
 `server/src/spotify/` is the only place that talks to the Spotify API, and
 `server/src/sync/apply.ts` is the only place that writes to it — every
 change is chunked, retried, and logged before Main is ever touched.

@@ -74,7 +74,7 @@ describe('Inspector', () => {
 
     expect(onPlay).toHaveBeenCalledWith('spotify:track:1');
     expect(onOpenInTriage).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('link', { name: /Open in Spotify/ }).getAttribute('href')).toBe(
+    expect(screen.getByRole('link', { name: /Open Spotify/ }).getAttribute('href')).toBe(
       'spotify:track:1',
     );
   });

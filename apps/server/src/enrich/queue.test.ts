@@ -46,6 +46,24 @@ beforeEach(() => {
 });
 
 describe('runEnrichmentQueue', () => {
+  it('skips songs deleted while their request was in flight and carries on', async () => {
+    upsertTrack(track('spotify:track:gone'), 'inbox');
+    upsertTrack(track('spotify:track:kept'), 'inbox');
+    vi.mocked(fakeReccobeats.enrich).mockImplementation(async (t) => {
+      if (t.uri === 'spotify:track:gone') db.exec("DELETE FROM tracks WHERE uri LIKE '%gone'");
+      return { features: { valence: 0.5 } };
+    });
+    vi.mocked(fakeLastfm.enrich).mockResolvedValue(null);
+    const onError = vi.fn();
+
+    await runEnrichmentQueue(onError);
+
+    expect(onError).not.toHaveBeenCalled();
+    expect(db.prepare('SELECT track_uri FROM track_features').all()).toEqual([
+      { track_uri: 'spotify:track:kept' },
+    ]);
+  });
+
   it('records ok/not_found/error per track and skips unconfigured providers', async () => {
     upsertTrack(track('spotify:track:1'), 'inbox');
     upsertTrack(track('spotify:track:2'), 'inbox');

@@ -50,9 +50,11 @@ beforeEach(() => {
   fetchMock.mockReset();
   vi.stubGlobal('fetch', fetchMock);
   window.history.replaceState({}, '', '/');
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   window.history.replaceState({}, '', '/');
 });
@@ -203,6 +205,20 @@ describe('App: connected', () => {
 
     expect(disconnect).toHaveBeenCalledTimes(1);
     await screen.findByRole('link', { name: 'Connect to Spotify' });
+  });
+
+  it('does nothing when the data-deletion warning is cancelled', async () => {
+    vi.mocked(window.confirm).mockReturnValue(false);
+    const disconnect = vi.fn(() => new Response(null, { status: 204 }));
+    routeFetch({ ...connectedRoutes, 'POST /auth/disconnect': disconnect });
+    render(<App />);
+    await screen.findByText('Connected as Ada');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('deletes your local'));
+    expect(disconnect).not.toHaveBeenCalled();
+    expect(screen.queryByText('Connected as Ada')).not.toBeNull();
   });
 
   it('shows an error and stays usable when disconnect fails', async () => {

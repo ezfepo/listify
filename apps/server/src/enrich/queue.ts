@@ -4,6 +4,7 @@ import {
   setEnrichmentStatus,
   upsertTrackFeatures,
 } from '../db/enrichment.js';
+import { trackExists } from '../db/tracks.js';
 import { lastfmProvider } from './lastfm.js';
 import { normalizeTags } from './normalize-tags.js';
 import { reccobeatsProvider } from './reccobeats.js';
@@ -32,6 +33,8 @@ async function processProvider(provider: EnrichProvider): Promise<void> {
 
       try {
         const result = await provider.enrich(track);
+        // A pull or a disconnect may have removed the song while we were waiting.
+        if (!trackExists(track.uri)) continue;
         if (!result) {
           setEnrichmentStatus(track.uri, provider.name, 'not_found');
         } else {
@@ -40,6 +43,7 @@ async function processProvider(provider: EnrichProvider): Promise<void> {
           setEnrichmentStatus(track.uri, provider.name, 'ok');
         }
       } catch {
+        if (!trackExists(track.uri)) continue;
         setEnrichmentStatus(track.uri, provider.name, 'error');
       }
 

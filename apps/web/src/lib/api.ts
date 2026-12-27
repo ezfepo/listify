@@ -228,7 +228,7 @@ export interface DiffPreview {
 export interface ApplySummary {
   dryRun: boolean;
   batchId: string;
-  backupPath: string;
+  backupPath: string | null;
   operations: { operation: DiffOperation; status: 'dry_run' | 'done' | 'failed'; error?: string }[];
   skippedLocalUris: string[];
 }
