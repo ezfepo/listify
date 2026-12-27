@@ -84,6 +84,8 @@ opening one.
 3. Secrets stay in `.env`; never commit them or print them to logs.
 4. Small commits, conventional messages. Tick checkboxes in `plan.md` as
    phases complete.
+5. No links to Claude sessions or threads in commit messages, PR descriptions
+   or comments (no `Claude-Session:` trailer).
 
 ## Testing conventions
 
