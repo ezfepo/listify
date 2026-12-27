@@ -342,7 +342,12 @@ export default function App() {
         {view === 'sync' && <SyncPanel />}
 
         <footer className="border-t border-line px-4 py-3 text-center text-xs text-muted">
-          Music data and cover art are provided by Spotify. <LegalLink />
+          <p className="mb-3 flex items-center justify-center gap-3">
+            Music data and cover art provided by
+            {/* Official logo, unmodified; the guidelines require at least 70px width. */}
+            <img src="/spotify-logo.svg" alt="Spotify" className="h-6 w-auto" />
+          </p>
+          <LegalLink />
         </footer>
       </div>
     </UndoIndicatorProvider>
