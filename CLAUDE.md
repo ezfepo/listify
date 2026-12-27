@@ -39,6 +39,13 @@ mood/context playlists, using only songs already in Main. Full plan in
 - Skip/flag `is_local` tracks and episodes.
 - Scopes: `playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public user-read-playback-state user-modify-playback-state`
 
+## Spotify Developer Terms (effective 2027-01-07)
+
+See plan.md §3. In short: Disconnect deletes all user data; don't persist Spotify
+content without a use for it (no song metadata in backups); link and attribute every
+view of songs; no lyrics, and no Spotify content in AI models or AI coding tools
+(synthetic data only in fixtures and screenshots).
+
 ## Architecture
 
 ```
@@ -77,6 +84,8 @@ opening one.
 3. Secrets stay in `.env`; never commit them or print them to logs.
 4. Small commits, conventional messages. Tick checkboxes in `plan.md` as
    phases complete.
+5. No links to Claude sessions or threads in commit messages, PR descriptions
+   or comments (no `Claude-Session:` trailer).
 
 ## Testing conventions
 

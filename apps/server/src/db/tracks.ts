@@ -49,6 +49,26 @@ export function upsertTrack(track: NormalizedTrack, defaultStatus: 'inbox' | 'or
   );
 }
 
+/**
+ * Forgets songs that are no longer in Main, Archive or any local playlist, so Spotify
+ * content isn't kept once the app has no use for it (Developer Terms IV.3). Features, tags
+ * and enrichment status go with them (ON DELETE CASCADE). Returns how many were removed.
+ */
+export function deleteUnreferencedTracks(): number {
+  const result = db
+    .prepare(
+      `DELETE FROM tracks
+       WHERE in_main = 0 AND in_archive = 0
+         AND uri NOT IN (SELECT track_uri FROM playlist_tracks)`,
+    )
+    .run();
+  return Number(result.changes);
+}
+
+export function trackExists(uri: string): boolean {
+  return db.prepare('SELECT 1 FROM tracks WHERE uri = ?').get(uri) !== undefined;
+}
+
 export function markInMain(uri: string): void {
   db.prepare('UPDATE tracks SET in_main = 1 WHERE uri = ?').run(uri);
 }

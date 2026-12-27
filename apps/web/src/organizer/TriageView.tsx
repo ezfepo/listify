@@ -80,11 +80,11 @@ export function TriageView({
         {upNext.length === 0 && <p className="text-sm text-muted">Nothing queued.</p>}
         <ul className="space-y-1">
           {upNext.slice(0, RAIL_SIZE).map((t) => (
-            <li key={t.uri}>
+            <li key={t.uri} className="flex items-center gap-1">
               <button
                 {...pointerBlur}
                 onClick={() => onSelectTrack(t.uri)}
-                className="flex w-full items-center gap-2 rounded px-1.5 py-1 text-left hover:bg-raise"
+                className="flex min-w-0 flex-1 items-center gap-2 rounded px-1.5 py-1 text-left hover:bg-raise"
               >
                 <Cover track={t} size="h-8 w-8" />
                 <span className="min-w-0">
@@ -92,6 +92,14 @@ export function TriageView({
                   <span className="block truncate text-xs text-muted">{t.artists}</span>
                 </span>
               </button>
+              <a
+                href={t.uri}
+                aria-label={`Open ${t.name} in Spotify`}
+                title="Open Spotify"
+                className="px-1 text-xs text-accent hover:underline"
+              >
+                ↗
+              </a>
             </li>
           ))}
         </ul>
@@ -135,7 +143,7 @@ export function TriageView({
                     href={track.uri}
                     className="rounded bg-accent px-3 py-1.5 text-white hover:opacity-90"
                   >
-                    ↗ Open in Spotify <span className="font-mono text-xs">(o)</span>
+                    ↗ Open Spotify <span className="font-mono text-xs">(o)</span>
                   </a>
                 </div>
               </div>

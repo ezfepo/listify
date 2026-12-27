@@ -9,6 +9,7 @@ import {
 import {
   countTracksInArchive,
   countTracksInMain,
+  deleteUnreferencedTracks,
   markInArchive,
   markInMain,
   recomputeStatusFromAssignments,
@@ -186,6 +187,8 @@ export async function pull(options: PullOptions = {}): Promise<PullSummary> {
     }
     subSummaries.push({ name: sub.name, trackCount: sub.tracks.length });
   }
+
+  deleteUnreferencedTracks();
 
   return {
     mainTrackCount: countTracksInMain(),

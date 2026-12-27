@@ -246,4 +246,18 @@ describe('getValidAccessToken', () => {
     expect(err.reason).toBe('reconnect_required');
     expect(isConnected()).toBe(false);
   });
+
+  it('does not write tokens back when disconnect runs during a refresh', async () => {
+    setSetting('spotify_refresh_token', 'r');
+    setSetting('spotify_token_expires_at', '1');
+    fetchMock.mockImplementation(async () => {
+      db.exec('DELETE FROM settings'); // Disconnect, while the request is in flight
+      return tokenJson();
+    });
+
+    const err = await getValidAccessToken().catch((e) => e);
+
+    expect(err.reason).toBe('not_connected');
+    expect(isConnected()).toBe(false);
+  });
 });

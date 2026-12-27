@@ -62,7 +62,7 @@ export function Inspector({ track, onPlay, onOpenInTriage }: InspectorProps) {
           ▶ Play
         </button>
         <a href={track.uri} className="rounded bg-accent px-3 py-1.5 text-white hover:opacity-90">
-          ↗ Open in Spotify
+          ↗ Open Spotify
         </a>
         <button
           onClick={onOpenInTriage}

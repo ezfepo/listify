@@ -60,6 +60,21 @@ Never trust training-data knowledge of this API.
   `user-library-read`/`user-library-modify`, which the playlist-\* scopes don't
   cover.
 
+### Developer Terms and Policy (effective 2027-01-07, reviewed 2026-12-27)
+
+Listify runs on the **Personal** tier: non-commercial, the owner plus 5 users.
+
+- Disconnect deletes all user data (library, settings, log, backups).
+- Don't keep Spotify content without a use for it: pull forgets songs that are in no
+  playlist, and snapshots store URIs and the user's choices without song metadata.
+- Every view that shows songs links back to Spotify and attributes it.
+- Not allowed: lyrics integration, or putting Spotify content into an AI model. AI
+  coding tools may read Spotify docs and APIs, never real songs or playlists (no real
+  data in fixtures, screenshots or logs shared with them).
+- Accepted risk (owner's choice): suggestions compare songs with playlist profiles and
+  use ReccoBeats and Last.fm, which the "no analysis" and third-party rules may cover.
+- The owner keeps disk encryption on and MFA on the Spotify account.
+
 ## 4. Architecture
 
 ```
@@ -114,7 +129,6 @@ Verify each provider's live docs, rate limits and terms before coding.
 | **ReccoBeats** (primary)                                            | valence, energy, danceability, tempo, acousticness, instrumentalness... (Spotify-shaped) | Spotify track ID             | Free, no key. Coverage is not 100% → record`not_found`. |
 | **Last.fm** `track.getTopTags` (+ `artist.getTopTags` fallback) | Crowd tags: "sad", "chill", "road trip", "love", genre, decade                           | artist + title               | Free API key                                               |
 | MusicBrainz (optional)                                                    | genres, release year                                                                     | ISRC (`external_ids.isrc`) | Free, 1 req/s, needs User-Agent                            |
-| LRCLIB (optional, later)                                                  | lyrics → language, theme                                                                | artist + title               | Free                                                       |
 
 - Run as a background job after Pull: queue, concurrency 2, polite delay,
   cache forever in DB, retry only `error`, never block the UI.
@@ -424,9 +438,8 @@ Setup validation (`routes/setup.ts`, Setup screen):
   because `apply()` always applies the whole diff.
 - [ ] After a real (non dry-run) apply, refresh local state (run a pull, or
   update `in_main` / `in_archive` directly) so counts are not stale.
-- [ ] Write the backup snapshot only when there is something to apply, and prune
-  old ones (keep the last N). Today every apply, including dry-run and no-op,
-  writes a file that is never deleted.
+- [x] Write the backup snapshot only when there is something to apply (never on a
+  dry run), and keep the last 5.
 - [ ] `POST /api/tracks/:uri/status` accepts `organized` for a song in no
   playlist, which would archive it and remove it from Main with no destination.
   Reject it.
@@ -734,10 +747,6 @@ Review notes (2026-11-11):
 
 - [ ] One-click launcher (`start.cmd`) that runs the server and opens the browser.
 - [ ] Tauri wrapper for a desktop icon.
-- [ ] LLM-assisted tagging for songs with no external data: **check Spotify
-  Developer Terms first** (they restrict feeding Spotify content into AI
-  models). Strictly opt-in.
-- [ ] Lyrics provider (LRCLIB) → language + theme tags.
 - [ ] Stats: songs per playlist, orphans (in Archive but no sub-playlist).
 
 Review notes (2026-11-11):

@@ -87,13 +87,15 @@ describe('apply', () => {
     await expect(apply()).rejects.toBeInstanceOf(ApplySetupError);
   });
 
-  it('writes a backup snapshot before doing anything else', async () => {
+  it('writes no backup when there is nothing to apply', async () => {
+    mockConfig.dryRun = false;
     setSetting('main_playlist_spotify_id', 'main123');
     setSetting('archive_playlist_spotify_id', 'archive456');
+    vi.mocked(client.getPlaylistItems).mockResolvedValue([]);
 
     const summary = await apply();
 
-    expect(summary.backupPath.startsWith(backupsDir)).toBe(true);
+    expect(summary.backupPath).toBeNull();
   });
 
   it('dry run logs every planned operation without calling any Spotify write endpoint', async () => {
@@ -124,6 +126,7 @@ describe('apply', () => {
     const summary = await apply();
 
     expect(summary.dryRun).toBe(true);
+    expect(summary.backupPath).toBeNull();
     expect(summary.operations.every((o) => o.status === 'dry_run')).toBe(true);
     expect(client.createPlaylist).not.toHaveBeenCalled();
     expect(client.addItemsToPlaylist).not.toHaveBeenCalled();
@@ -170,6 +173,8 @@ describe('apply', () => {
     });
 
     const summary = await apply();
+
+    expect(summary.backupPath?.startsWith(backupsDir)).toBe(true);
 
     expect(client.createPlaylist).toHaveBeenCalledWith('fake-token', 'Sad');
     expect(client.addItemsToPlaylist).toHaveBeenCalledWith('fake-token', 'new-sub-sp-id', [

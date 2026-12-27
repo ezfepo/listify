@@ -171,29 +171,15 @@ describe('pull', () => {
     upsertPlaylist('sub789', 'Road', 'sub');
     await pull(); // creates the local 'Road' row and links its one Spotify track
 
-    // A track organized into Road locally, but the Spotify side never got it
+    // A Main song organized into Road locally, but the Spotify side never got it
     // (e.g. Apply hasn't run yet) — the next pull's replace should drop it.
-    upsertTrack(
-      {
-        uri: 'spotify:track:99',
-        name: 'Local-only pick',
-        artists: 'A',
-        album: null,
-        imageUrl: null,
-        durationMs: null,
-        addedAt: null,
-        isLocal: false,
-        isrc: null,
-      },
-      'inbox',
-    );
     const road = getPlaylistBySpotifyId('sub789')!;
-    assignTrackToPlaylist(road.id, 'spotify:track:99');
-    setTrackStatus('spotify:track:99', 'organized');
+    assignTrackToPlaylist(road.id, 'spotify:track:1');
+    setTrackStatus('spotify:track:1', 'organized');
 
     await pull({ discardLocalChanges: true });
 
-    expect(getTrackStatus('spotify:track:99')).toBe('inbox');
+    expect(getTrackStatus('spotify:track:1')).toBe('inbox');
   });
 
   describe('local assignments that are not on Spotify yet', () => {
@@ -273,6 +259,34 @@ describe('pull', () => {
     });
   });
 
+  it('forgets songs that are no longer in Main, Archive or any local playlist', async () => {
+    const gone = {
+      name: 'Old',
+      artists: 'A',
+      album: null,
+      imageUrl: null,
+      durationMs: 1,
+      addedAt: null,
+      isLocal: false,
+      isrc: null,
+    };
+    upsertTrack({ ...gone, uri: 'spotify:track:gone' }, 'inbox');
+    upsertTrack({ ...gone, uri: 'spotify:track:assigned' }, 'organized');
+    assignTrackToPlaylist(createSubPlaylist({ name: 'Local only' }).id, 'spotify:track:assigned');
+
+    setSetting('main_playlist_spotify_id', 'main123');
+    setSetting('archive_playlist_spotify_id', 'archive456');
+
+    await pull();
+
+    const uris = db
+      .prepare('SELECT uri FROM tracks')
+      .all()
+      .map((r) => r.uri);
+    expect(uris).not.toContain('spotify:track:gone');
+    expect(uris).toContain('spotify:track:assigned');
+  });
+
   it('gives new Main tracks inbox status and Archive-only tracks organized status', async () => {
     setSetting('main_playlist_spotify_id', 'main123');
     setSetting('archive_playlist_spotify_id', 'archive456');
@@ -304,10 +318,8 @@ describe('pull', () => {
     vi.mocked(getPlaylistItems).mockImplementationOnce(async () => FIXTURE_ITEMS.archive456 ?? []);
     await pull();
 
-    const row = db.prepare('SELECT in_main FROM tracks WHERE uri = ?').get('spotify:track:2') as {
-      in_main: number;
-    };
-    expect(row.in_main).toBe(0);
+    // In no playlist at all any more, so the song is forgotten.
+    expect(db.prepare('SELECT 1 FROM tracks WHERE uri = ?').get('spotify:track:2')).toBeUndefined();
   });
 
   it('reads Main from Liked Songs (GET /me/tracks) when configured', async () => {

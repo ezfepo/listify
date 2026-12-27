@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -7,7 +7,13 @@ import './schema.js';
 import { createSubPlaylist } from './playlists.js';
 import { setSetting } from './settings.js';
 import { upsertTrack } from './tracks.js';
-import { exportDatabaseSnapshot, importDatabaseSnapshot, writeBackupSnapshot } from './export.js';
+import {
+  BACKUPS_TO_KEEP,
+  deleteUserData,
+  exportDatabaseSnapshot,
+  importDatabaseSnapshot,
+  writeBackupSnapshot,
+} from './export.js';
 
 function track(uri: string) {
   return {
@@ -97,5 +103,62 @@ describe('writeBackupSnapshot', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('stored Spotify content', () => {
+  it('leaves song metadata out of snapshots but keeps URIs', () => {
+    upsertTrack(track('spotify:track:1'), 'inbox');
+    const [row] = exportDatabaseSnapshot().tables.tracks;
+    expect(row).toMatchObject({ uri: 'spotify:track:1', name: '', artists: '' });
+    expect(JSON.stringify(row)).not.toContain('Test Artist');
+  });
+
+  it('keeps only the newest backups and leaves other files alone', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'listify-backup-'));
+    try {
+      for (let i = 1; i <= BACKUPS_TO_KEEP + 2; i++) {
+        writeFileSync(join(dir, `backup-2000-01-0${i}.json`), '{}');
+      }
+      writeFileSync(join(dir, 'notes.txt'), '');
+      const newest = writeBackupSnapshot(dir);
+      const files = readdirSync(dir);
+      expect(files.filter((f) => f.startsWith('backup-'))).toHaveLength(BACKUPS_TO_KEEP);
+      expect(files).toContain('notes.txt');
+      expect(
+        newest.endsWith(
+          files
+            .filter((f) => f.startsWith('backup-'))
+            .sort()
+            .at(-1)!,
+        ),
+      ).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('deleteUserData empties the library, the log, settings and backups', () => {
+    upsertTrack(track('spotify:track:1'), 'inbox');
+    createSubPlaylist({ name: 'Sad' });
+    setSetting('spotify_refresh_token', 'secret');
+    db.prepare(
+      "INSERT INTO operations (ts, batch_id, type, status) VALUES ('t', 'b', 'x', 'done')",
+    ).run();
+    const dir = mkdtempSync(join(tmpdir(), 'listify-backup-'));
+    try {
+      writeBackupSnapshot(dir);
+      deleteUserData(dir);
+      for (const table of ['tracks', 'playlists', 'settings', 'operations']) {
+        expect(db.prepare(`SELECT * FROM ${table}`).all()).toHaveLength(0);
+      }
+      expect(readdirSync(dir)).toHaveLength(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('deleteUserData works when no backup was ever written', () => {
+    expect(() => deleteUserData(join(tmpdir(), 'listify-no-such-dir'))).not.toThrow();
   });
 });

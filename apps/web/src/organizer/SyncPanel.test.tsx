@@ -137,7 +137,7 @@ describe('SyncPanel backup', () => {
 
     await userEvent.upload(input, file);
 
-    await screen.findByText('Import complete.');
+    await screen.findByText(/^Import complete\./);
     expect(importSnapshot).toHaveBeenCalledWith(snapshot);
   });
 

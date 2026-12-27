@@ -74,7 +74,7 @@ export function SyncPanel() {
     try {
       const text = await file.text();
       await api.importSnapshot(JSON.parse(text));
-      setImportMessage('Import complete.');
+      setImportMessage('Import complete. Run Pull in Setup to get song names and covers back.');
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -126,7 +126,9 @@ export function SyncPanel() {
             <h3 className="font-medium">
               Apply result {applyResult.dryRun && <span className="text-amber-700">(dry run)</span>}
             </h3>
-            <p className="text-muted">Backup written to {applyResult.backupPath}</p>
+            {applyResult.backupPath && (
+              <p className="text-muted">Backup written to {applyResult.backupPath}</p>
+            )}
             <ul className="space-y-1">
               {applyResult.operations.map((entry, i) => (
                 <li key={i} className="rounded bg-raise px-2 py-1">

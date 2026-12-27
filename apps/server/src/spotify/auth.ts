@@ -155,12 +155,17 @@ export async function getValidAccessToken(): Promise<string> {
     return accessToken;
   }
 
+  let tokens: SpotifyTokenResponse;
   try {
-    const tokens = await refreshAccessToken(refreshToken);
-    storeTokens(tokens);
-    return tokens.access_token;
+    tokens = await refreshAccessToken(refreshToken);
   } catch {
     clearTokens();
     throw new SpotifyAuthError('reconnect_required', 'Spotify token refresh failed');
   }
+  // Disconnect may have run during the request: don't write the tokens back.
+  if (!getSetting(SETTINGS_KEYS.refreshToken)) {
+    throw new SpotifyAuthError('not_connected', 'no Spotify account connected');
+  }
+  storeTokens(tokens);
+  return tokens.access_token;
 }

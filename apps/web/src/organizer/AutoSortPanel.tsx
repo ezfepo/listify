@@ -45,23 +45,30 @@ export function AutoSortPanel({ playlistId, playlistName, onBulkAssign }: AutoSo
 
       <div className="flex-1 space-y-1 overflow-y-auto">
         {suggestions.map((s) => (
-          <label
-            key={s.uri}
-            className="flex cursor-pointer items-start gap-2 rounded px-1 py-1 hover:bg-ground"
-          >
-            <input
-              type="checkbox"
-              checked={checked.has(s.uri)}
-              onChange={() => toggle(s.uri)}
-              className="mt-0.5"
-            />
-            <div className="min-w-0 flex-1">
-              <div className="truncate">{s.name}</div>
-              <div className="truncate text-xs text-muted">
-                {s.artists} · {s.score} · {s.reason}
+          <div key={s.uri} className="flex items-start gap-1 rounded px-1 py-1 hover:bg-ground">
+            <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2">
+              <input
+                type="checkbox"
+                checked={checked.has(s.uri)}
+                onChange={() => toggle(s.uri)}
+                className="mt-0.5"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="truncate">{s.name}</div>
+                <div className="truncate text-xs text-muted">
+                  {s.artists} · {s.score} · {s.reason}
+                </div>
               </div>
-            </div>
-          </label>
+            </label>
+            <a
+              href={s.uri}
+              aria-label={`Open ${s.name} in Spotify`}
+              title="Open Spotify"
+              className="px-1 text-xs text-accent hover:underline"
+            >
+              ↗
+            </a>
+          </div>
         ))}
       </div>
 

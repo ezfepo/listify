@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { config } from '../config.js';
+import { deleteUserData } from '../db/export.js';
 import {
   beginAuthorization,
   clearTokens,
@@ -7,6 +8,7 @@ import {
   storeTokens,
   takePendingAuth,
 } from '../spotify/auth.js';
+import { withSyncLock } from '../sync/lock.js';
 
 // Local single-user app: the limit only stops runaway loops hitting the Spotify OAuth endpoints.
 const authRateLimit = { rateLimit: { max: 30, timeWindow: '1 minute' } };
@@ -46,8 +48,13 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     return reply.redirect(config.webOrigin);
   });
 
+  // Disconnecting also erases the local library (Developer Terms V.8). It takes the sync
+  // lock so a running pull or apply can't write data back afterwards.
   app.post('/auth/disconnect', { config: authRateLimit }, async (_req, reply) => {
-    clearTokens();
+    await withSyncLock('disconnect', () => {
+      clearTokens();
+      deleteUserData();
+    });
     return reply.code(204).send();
   });
 }
